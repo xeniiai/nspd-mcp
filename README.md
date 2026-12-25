@@ -4,11 +4,47 @@ MCP-сервер для AI-агентов: поиск объектов недв�
 
 По кадастровому номеру, адресу или координатам можно получить земельный участок, здание, сооружение, кадастровый квартал: адрес, площадь, слой НСПД и связанные сведения. Официальную выписку ЕГРН сервер не заменяет.
 
-English: MCP server for Russia's National Spatial Data System (NSPD, `nspd.gov.ru`). Look up land plots and buildings by cadastral number, address, or coordinates from Cursor, Claude, and other MCP clients.
-
 Это форк [aptkzzz/nspd-mcp](https://github.com/aptkzzz/nspd-mcp) версии 1.0.3. В выдаче для агентов сохраняются кадастровый номер, адрес и площадь; поиск по координатам без `layer_names` ходит в слои по умолчанию.
 
 **Экспериментальный прототип.** Данные НСПД могут быть неполными, устаревшими или временно недоступными. Не используйте ответы сервера для юридически значимых решений.
+
+## English
+
+MCP server for Russia's National Spatial Data System (NSPD, [nspd.gov.ru](https://nspd.gov.ru)), the public cadastral map used for Rosreestr open data. Use it from Cursor, Claude Desktop, Claude Code, and other Model Context Protocol clients.
+
+Look up a land plot, building, structure, or cadastral quarter by cadastral number, address, or WGS84 coordinates. The server returns address, area, NSPD layer, and related public fields. It does not replace an official EGRN extract. Layer names and many property values stay in Russian.
+
+PyPI package `nspd-mcp` currently points to the upstream 1.0.2 repository. Install this version from GitHub:
+
+```bash
+pip install git+https://github.com/xeniiai/nspd-mcp.git
+nspd-mcp
+```
+
+Cursor / Claude Desktop (`mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "nspd": {
+      "command": "nspd-mcp"
+    }
+  }
+}
+```
+
+| Tool | Purpose |
+|---|---|
+| `search_objects` | Search by cadastral number or address text |
+| `get_feature_by_cn` | Object card by cadastral number, e.g. `77:01:0001001:1018` |
+| `get_feature_details` | Extra tabs: land parts, permitted use, related plots |
+| `search_at_coordinates` | Objects at a point. Latitude first, then longitude: `55.7539`, `37.6208` |
+| `search_in_polygon` | Objects inside a GeoJSON polygon |
+| `get_server_metrics` | Server metrics and config |
+
+`search_at_coordinates` returns an empty list if latitude and longitude are swapped, if the point misses the requested layer, or if the cadastral number is stale. If NSPD blocks the request, set `PYNSPD_PROXY`. The process queries NSPD from the machine where it runs.
+
+Experimental prototype. Not affiliated with Rosreestr or NSPD. Data may be incomplete or temporarily unavailable.
 
 ## Быстрый старт
 
