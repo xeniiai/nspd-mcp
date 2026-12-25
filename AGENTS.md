@@ -25,7 +25,7 @@ All via `PYNSPD_*` env vars — defined in `src/nspd_mcp/settings.py` (pydantic-
 |-----------|----------|-------------|
 | stdio | (default) | — |
 | sse | `--transport sse` | 8000 |
-| http | `--transport http` | 8080 |
+| http | `--transport http` | 8000 |
 
 CLI flags override env vars. Host defaults to `0.0.0.0`.
 
@@ -34,7 +34,7 @@ CLI flags override env vars. Host defaults to `0.0.0.0`.
 - **FastMCP** lifespan → `NspdContext` (client + cache + layer registry)
 - Entrypoint: `nspd_mcp.__main__:main` → `nspd-mcp` CLI
 - Layer names are **Russian strings** (`"Земельные участки из ЕГРН"`), ~60 total — use `nspd://layers` resource to list them
-- **Cache**: hishel (24h TTL, 7d stale fallback at `PYNSPD_CACHE_PATH`)
+- **Cache**: hishel (24h TTL at `PYNSPD_CACHE_PATH`; `stale_cache_ttl` is unused)
 
 ## Testing patterns
 

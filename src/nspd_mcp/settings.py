@@ -41,8 +41,8 @@ class Settings(BaseSettings):
     # ── Stale cache fallback ─────────────────────────────────────────────
 
     stale_cache_ttl: int = 604800
-    """Maximum age in seconds for stale cache data to be served as fallback
-    when NSPD API is unreachable (default 7 days)."""
+    """Reserved for a future stale-cache fallback. Currently unused: hishel
+    expires entries after ``cache_ttl`` and does not serve stale responses."""
 
     # ── Iterative polygon search ───────────────────────────────
 

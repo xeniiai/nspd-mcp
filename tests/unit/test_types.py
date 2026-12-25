@@ -32,6 +32,8 @@ class TestCadastralRegex:
             "50:20:0010203:456",
             "78:34:1234567:89",
             "99:99:9999999:999",
+            "77:01:0001001",
+            "77:01:0001001:1018/1",
         ],
     )
     def test_valid_cadastral_numbers(self, cn: str) -> None:
@@ -42,7 +44,6 @@ class TestCadastralRegex:
         [
             "",
             "abc",
-            "77:01:0001001",
             "77:01:0001001:1:extra",
             "not-a-cadastral-number",
             "77:01:0001001:abc",

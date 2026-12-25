@@ -26,6 +26,7 @@ async def get_server_metrics_impl() -> str:
                 "proxy": bool(app.settings.proxy),
                 "log_format": app.settings.log_format,
                 "transport": app.settings.transport,
+                "cache_ttl": app.settings.cache_ttl,
             },
             "layers_loaded": len(app.layers),
             "version": nspd_version,

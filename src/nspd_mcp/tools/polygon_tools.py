@@ -6,12 +6,12 @@ from collections import defaultdict
 
 from fastmcp import FastMCP
 
-from nspd_mcp.errors import make_error_response
+from nspd_mcp.errors import format_error, make_error_response
 from nspd_mcp.infrastructure.feature_extractor import extract_feature
 from nspd_mcp.infrastructure.helpers import get_context
 from nspd_mcp.infrastructure.results import fail, ok
 from nspd_mcp.infrastructure.results import json as _json
-from nspd_mcp.infrastructure.search import search_across_layers
+from nspd_mcp.infrastructure.search import merge_layer_features, search_across_layers
 from nspd_mcp.layer_registry import POLYGON_PREFERRED_LAYERS, resolve_layers
 from nspd_mcp.types import IterativeLimits
 
@@ -72,31 +72,46 @@ def _validate_polygon(geojson_polygon: dict, use_iterative: bool) -> tuple:
 
 async def _run_iterative_search(app, geom, layer_names, limit):
     """Run iterative polygon search across layers."""
-    features = []
     max_calls = app.settings.iterative_max_calls
     features_returned = 0
     truncated = False
+    failed_layers: list[str] = []
+    last_error: Exception | None = None
+    succeeded = 0
+    buckets: list[list] = []
 
     layer_defs = resolve_layers(app.layers, layer_names)
     preferred = POLYGON_PREFERRED_LAYERS if layer_defs is None else None
     target_defs = layer_defs or [app.layers[t] for t in preferred if t in app.layers]
 
     for layer_def in target_defs:
+        title = getattr(getattr(layer_def, "layer_meta", None), "title", str(layer_def))
+        bucket: list = []
         try:
             async for feat in app.client.search_in_contour_iter(geom, layer_def):
-                features.append(feat)
+                bucket.append(feat)
                 features_returned += 1
-                if len(features) >= limit:
+                if len(bucket) >= limit or features_returned >= max_calls:
                     truncated = True
                     break
-                if features_returned >= max_calls:
-                    truncated = True
-                    break
-        except Exception:
-            continue
-        if len(features) >= limit or truncated:
+            buckets.append(bucket)
+            succeeded += 1
+        except Exception as exc:
+            if format_error(exc) is None:
+                buckets.append([])
+                succeeded += 1
+                continue
+            last_error = exc
+            failed_layers.append(str(title))
+        if features_returned >= max_calls:
+            truncated = True
             break
-    return features, features_returned, truncated
+
+    if succeeded == 0 and last_error is not None:
+        raise last_error
+
+    features, merge_truncated = merge_layer_features(buckets, limit)
+    return features, features_returned, truncated or merge_truncated, failed_layers
 
 
 async def search_in_polygon_impl(
@@ -115,23 +130,27 @@ async def search_in_polygon_impl(
     max_features_limit = app.settings.iterative_max_calls
     truncated = False
     features_returned = 0
+    failed_layers: list[str] = []
 
     try:
         if use_iterative:
-            features, features_returned, truncated = await _run_iterative_search(
+            features, features_returned, truncated, failed_layers = await _run_iterative_search(
                 app,
                 geom,
                 layer_names,
                 limit,
             )
         else:
-            features, truncated = await search_across_layers(
+            search_result = await search_across_layers(
                 app,
                 layer_names,
                 POLYGON_PREFERRED_LAYERS,
                 search_fn=lambda cls: app.client.search_in_contour(geom, cls),
                 limit=limit,
             )
+            features = search_result.features
+            truncated = search_result.partial
+            failed_layers = search_result.failed_layers
             features_returned = len(features)
     except Exception as exc:
         return fail(
@@ -155,17 +174,18 @@ async def search_in_polygon_impl(
         ).model_dump()
 
     if not features:
-        return ok(
-            {
-                "items": [],
-                "total_found": 0,
-                "layer_counts": {},
-                "query": {"area_km2_approx": area_km2},
-                "partial": False,
-                "iterative": use_iterative,
-                "iterative_limits": iterative_limits,
-            }
-        )
+        payload = {
+            "items": [],
+            "total_found": 0,
+            "layer_counts": {},
+            "query": {"area_km2_approx": area_km2},
+            "partial": bool(failed_layers),
+            "iterative": use_iterative,
+            "iterative_limits": iterative_limits,
+        }
+        if failed_layers:
+            payload["failed_layers"] = failed_layers
+        return ok(payload)
 
     items = []
     layer_counts: dict[str, int] = defaultdict(int)
@@ -174,17 +194,18 @@ async def search_in_polygon_impl(
         items.append(item)
         layer_counts[item["layer_name"]] += 1
 
-    return ok(
-        {
-            "items": items,
-            "total_found": len(features),
-            "layer_counts": dict(layer_counts),
-            "query": {"area_km2_approx": area_km2},
-            "partial": truncated,
-            "iterative": use_iterative,
-            "iterative_limits": iterative_limits,
-        }
-    )
+    payload = {
+        "items": items,
+        "total_found": len(features),
+        "layer_counts": dict(layer_counts),
+        "query": {"area_km2_approx": area_km2},
+        "partial": truncated or bool(failed_layers),
+        "iterative": use_iterative,
+        "iterative_limits": iterative_limits,
+    }
+    if failed_layers:
+        payload["failed_layers"] = failed_layers
+    return ok(payload)
 
 
 def register(server: FastMCP) -> None:

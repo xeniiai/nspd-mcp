@@ -5,7 +5,12 @@ from __future__ import annotations
 from fastmcp import FastMCP
 
 from nspd_mcp.errors import format_error, make_error_response
-from nspd_mcp.infrastructure.feature_extractor import extract_feature
+from nspd_mcp.infrastructure.feature_extractor import (
+    extract_feature,
+    human_properties,
+    machine_properties,
+    normalize_feature,
+)
 from nspd_mcp.infrastructure.helpers import get_context
 from nspd_mcp.infrastructure.results import fail, ok
 from nspd_mcp.infrastructure.results import json as _json
@@ -78,14 +83,9 @@ async def get_feature_data(
             "raw_human_readable": None,
         }
 
-    props = feat.properties
-    opts = props.options
-
-    raw_props = opts.model_dump()
-    try:
-        human_props = opts.model_dump_human_readable()
-    except (AttributeError, TypeError, ValueError):
-        human_props = raw_props
+    feat = normalize_feature(feat)
+    raw_props = machine_properties(feat)
+    human_props = human_properties(feat)
 
     feature_data = extract_feature(
         feat,
@@ -173,7 +173,12 @@ async def get_feature_details_impl(
         code, title, details = mapped
         return _json(make_error_response(code, title, details))
 
-    total_count = len(data) if isinstance(data, (list, dict)) else 0
+    if isinstance(data, list):
+        total_count = len(data)
+    elif isinstance(data, dict):
+        total_count = sum(len(value) if isinstance(value, list) else 1 for value in data.values())
+    else:
+        total_count = 0
 
     return ok(
         {

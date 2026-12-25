@@ -131,7 +131,7 @@ async def server_lifespan(server: FastMCP) -> AsyncIterator[NspdContext]:
 
     # Background health check — don't block startup (opencode has a 30s init timeout)
     async def _background_health_check() -> None:
-        health_cn = _os.environ.get("NSPD_HEALTH_CHECK_CN", "77:01:0001001:1")
+        health_cn = _os.environ.get("NSPD_HEALTH_CHECK_CN", "77:01:0001001:1018")
         try:
             health_feat = await context.client.find(health_cn)
             if health_feat is not None:

@@ -14,6 +14,85 @@ from nspd_mcp.types import FeatureResult
 
 logger = logging.getLogger(__name__)
 
+_CN_KEYS = (
+    "cad_num",
+    "cad_number",
+    "Кадастровый номер",
+    "Учетный номер",
+)
+_ADDRESS_KEYS = (
+    "readable_address",
+    "address_readable_address",
+    "address",
+    "Адрес",
+)
+_AREA_KEYS = (
+    "specified_area",
+    "land_record_area",
+    "build_record_area",
+    "params_area",
+    "area",
+    "declared_area",
+    "Площадь уточненная (кв. м)",
+    "Площадь общая (кв. м)",
+    "Площадь (кв. м)",
+    "Площадь",
+)
+
+
+def normalize_feature(feat: Any) -> Any:
+    """Cast a generic NSPD feature to its layer-specific model when possible."""
+    caster = getattr(feat, "cast", None)
+    if caster is None:
+        return feat
+    try:
+        return caster()
+    except Exception:
+        logger.debug("Could not cast feature to a layer-specific model", exc_info=True)
+        return feat
+
+
+def machine_properties(feat: Any) -> dict[str, Any]:
+    """Return machine-readable option properties from a feature."""
+    feat = normalize_feature(feat)
+    opts = feat.properties.options
+    try:
+        data = opts.model_dump()
+    except (AttributeError, TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def human_properties(feat: Any) -> dict[str, Any]:
+    """Return localized option properties, falling back to machine-readable ones."""
+    feat = normalize_feature(feat)
+    opts = feat.properties.options
+    try:
+        data = opts.model_dump_human_readable()
+    except (AttributeError, TypeError, ValueError):
+        data = None
+    if isinstance(data, dict) and data:
+        return data
+    return machine_properties(feat)
+
+
+def _first_value(props: dict[str, Any], keys: tuple[str, ...]) -> Any:
+    for key in keys:
+        value = props.get(key)
+        if value not in (None, ""):
+            return value
+    return None
+
+
+def _as_float(value: Any, cad_num: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (ValueError, TypeError):
+        logger.warning("Failed to parse area value: %r (cad_num=%s)", value, cad_num)
+        return None
+
 
 def extract_feature(
     feat: Any,
@@ -32,32 +111,22 @@ def extract_feature(
     Returns:
         FeatureResult.model_dump() dict with standardized feature fields.
     """
+    feat = normalize_feature(feat)
     props = feat.properties
-    opts = props.options
+    raw_machine = machine_properties(feat)
+    raw_human = human_properties(feat)
+    raw_props = raw_human if human_readable else raw_machine
 
-    if human_readable:
-        try:
-            raw_props = opts.model_dump_human_readable()
-        except (AttributeError, TypeError, ValueError):
-            raw_props = opts.model_dump()
-    else:
-        raw_props = opts.model_dump()
-
-    cad_num = raw_props.get("cad_num")
-    if not cad_num:
-        cad_num = raw_props.get("cad_number", cadastral_fallback)
-    address = raw_props.get("address")
-    if address is None:
-        address = raw_props.get("Адрес")
-    area = raw_props.get("area")
-    if area is None:
-        area = raw_props.get("Площадь")
-    if area is not None:
-        try:
-            area = float(area)
-        except (ValueError, TypeError):
-            logger.warning("Failed to parse area value: %r (cad_num=%s)", area, cad_num)
-            area = None
+    cad_num = (
+        _first_value(raw_machine, _CN_KEYS)
+        or _first_value(raw_human, _CN_KEYS)
+        or cadastral_fallback
+    )
+    address = _first_value(raw_machine, _ADDRESS_KEYS) or _first_value(raw_human, _ADDRESS_KEYS)
+    area = _as_float(
+        _first_value(raw_machine, _AREA_KEYS) or _first_value(raw_human, _AREA_KEYS),
+        cad_num,
+    )
 
     geom_type = feat.geometry.type if feat.geometry else None
     layer_name = props.category_name

@@ -1,6 +1,6 @@
 [project]
 name = "nspd-mcp"
-version = "1.0.2"
+version = "1.0.3"
 description = "MCP server for Russian National Spatial Data System (НСПД)"
 readme = "README.md"
 license = { file = "LICENSE" }

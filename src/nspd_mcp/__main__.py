@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import sys
 
 from nspd_mcp import __version__
@@ -60,9 +61,8 @@ def main() -> None:
     )
 
     # Determine transport: CLI arg > env var > default
-    import os
-
     transport = args.transport or os.environ.get("PYNSPD_TRANSPORT", "stdio")
+    os.environ["PYNSPD_TRANSPORT"] = transport
 
     if transport == "stdio":
         logger.info("Starting server with stdio transport")

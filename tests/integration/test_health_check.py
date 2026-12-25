@@ -30,7 +30,7 @@ async def test_health_check_uses_env_cn() -> None:
     The default health check cadastral number is Moscow, Kremlin.
     """
     # Default CN used by server_lifespan() when NSPD_HEALTH_CHECK_CN not set
-    DEFAULT_HEALTH_CN = "77:01:0001001:1"
+    DEFAULT_HEALTH_CN = "77:01:0001001:1018"
     env_cn = os.environ.get("NSPD_HEALTH_CHECK_CN", DEFAULT_HEALTH_CN)
     assert env_cn is not None, "Health check CN must be set or default"
     # Verify it's a valid cadastral number

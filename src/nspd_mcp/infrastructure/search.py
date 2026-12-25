@@ -8,12 +8,79 @@ without cross-module imports from sibling tool modules.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, field
 
+from nspd_mcp.errors import format_error
 from nspd_mcp.layer_registry import resolve_layers
 
 logger = logging.getLogger(__name__)
 
-# ── Shared search helper ──────────────────────────────────────────────
+
+@dataclass
+class LayerSearchResult:
+    """Outcome of a multi-layer spatial search."""
+
+    features: list = field(default_factory=list)
+    truncated: bool = False
+    failed_layers: list[str] = field(default_factory=list)
+
+    @property
+    def partial(self) -> bool:
+        return self.truncated or bool(self.failed_layers)
+
+
+def _layer_title(layer_def: object) -> str:
+    meta = getattr(layer_def, "layer_meta", None)
+    title = getattr(meta, "title", None) if meta is not None else None
+    return str(title or layer_def)
+
+
+def _is_empty_result(exc: Exception) -> bool:
+    return format_error(exc) is None
+
+
+def _resolve_search_layers(
+    app: object,
+    layer_names: list[str] | None,
+    preferred: list[str],
+) -> list:
+    names = preferred if layer_names is None else layer_names
+    resolved = resolve_layers(app.layers, names)
+    return list(resolved or [])
+
+
+def merge_layer_features(buckets: list[list], limit: int) -> tuple[list, bool]:
+    """Round-robin merge so the first layer cannot consume the whole limit."""
+    merged: list = []
+    index = 0
+    while len(merged) < limit:
+        progressed = False
+        for bucket in buckets:
+            if index < len(bucket):
+                merged.append(bucket[index])
+                progressed = True
+                if len(merged) >= limit:
+                    break
+        if not progressed:
+            break
+        index += 1
+    truncated = sum(len(bucket) for bucket in buckets) > len(merged)
+    return merged, truncated
+
+
+async def _collect_layer_features(search_fn, layer_def, limit: int, use_iterative: bool) -> list:
+    features: list = []
+    if use_iterative:
+        async for feat in search_fn(layer_def):
+            features.append(feat)
+            if len(features) >= limit:
+                break
+        return features
+
+    feats = await search_fn(layer_def)
+    if feats:
+        features.extend(feats)
+    return features
 
 
 async def search_across_layers(
@@ -23,48 +90,45 @@ async def search_across_layers(
     search_fn,
     limit: int,
     use_iterative: bool = False,
-) -> tuple[list, bool]:
+) -> LayerSearchResult:
     """Execute a search across multiple NSPD layers with automatic fallback.
 
     When *layer_names* is provided, only those layers are searched.
     When it's ``None``, the function falls back to *preferred* layers.
 
-    Args:
-        app: The ``NspdContext`` instance.
-        layer_names: Optional user-specified layer name list.
-        preferred: Default layer list if *layer_names* is ``None``.
-        search_fn: A callable that takes a layer definition and returns
-            either a list of features or an async iterable (when
-            *use_iterative* is ``True``).
-        limit: Max number of features to return.
-        use_iterative: If ``True``, *search_fn* is treated as an async
-            generator and iterated with ``async for``.
-
     Returns:
-        Tuple of (features_list, truncated) where truncated is True if
-        the result was limited by *limit*.
+        LayerSearchResult with merged features, truncation, and failed layers.
+        If every requested layer fails, the last error is raised.
     """
-    layer_defs = resolve_layers(app.layers, layer_names)
+    layer_defs = _resolve_search_layers(app, layer_names, preferred)
+    buckets: list[list] = []
+    failed_layers: list[str] = []
+    last_error: Exception | None = None
+    succeeded = 0
 
-    all_features: list = []
-
-    if layer_defs:
-        for layer_def in layer_defs:
-            try:
-                if use_iterative:
-                    async for feat in search_fn(layer_def):
-                        all_features.append(feat)
-                        if len(all_features) >= limit:
-                            break
-                else:
-                    feats = await search_fn(layer_def)
-                    if feats:
-                        all_features.extend(feats)
-            except Exception:
-                logger.debug("Layer %s failed, skipping", layer_def, exc_info=True)
+    for layer_def in layer_defs:
+        title = _layer_title(layer_def)
+        try:
+            collected = await _collect_layer_features(
+                search_fn, layer_def, limit, use_iterative
+            )
+            buckets.append(collected)
+            succeeded += 1
+        except Exception as exc:
+            if _is_empty_result(exc):
+                buckets.append([])
+                succeeded += 1
                 continue
-            if len(all_features) >= limit:
-                break
+            last_error = exc
+            failed_layers.append(title)
+            logger.warning("Layer %s failed: %s", title, exc, exc_info=True)
 
-    truncated = len(all_features) >= limit
-    return all_features[:limit], truncated
+    if succeeded == 0 and last_error is not None:
+        raise last_error
+
+    features, truncated = merge_layer_features(buckets, limit)
+    return LayerSearchResult(
+        features=features,
+        truncated=truncated,
+        failed_layers=failed_layers,
+    )

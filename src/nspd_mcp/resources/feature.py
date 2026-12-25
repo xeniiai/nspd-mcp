@@ -50,7 +50,7 @@ async def feature_resource_impl(cadastral_number: str) -> str:
         )
 
     feature = data.get("feature", {})
-    human_props = data.get("raw_human_readable") or {}
+    human_props = data.get("raw_human_readable") or data.get("raw_properties") or {}
 
     return _json(
         {

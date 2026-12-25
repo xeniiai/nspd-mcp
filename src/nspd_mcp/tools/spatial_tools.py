@@ -47,7 +47,7 @@ async def search_at_coordinates_impl(
         )
 
     try:
-        features, truncated = await search_across_layers(
+        search_result = await search_across_layers(
             app,
             layer_names,
             COORDS_PREFERRED_LAYERS,
@@ -65,8 +65,15 @@ async def search_at_coordinates_impl(
             },
         )
 
+    features = search_result.features
     if not features:
-        return empty({"query": {"latitude": latitude, "longitude": longitude}})
+        payload = {
+            "query": {"latitude": latitude, "longitude": longitude},
+            "partial": search_result.partial,
+        }
+        if search_result.failed_layers:
+            payload["failed_layers"] = search_result.failed_layers
+        return empty(payload)
 
     items = []
     layer_counts: dict[str, int] = defaultdict(int)
@@ -75,15 +82,16 @@ async def search_at_coordinates_impl(
         items.append(item)
         layer_counts[item["layer_name"]] += 1
 
-    return ok(
-        {
-            "items": items,
-            "total_found": len(features),
-            "layer_counts": dict(layer_counts),
-            "query": {"latitude": latitude, "longitude": longitude},
-            "partial": truncated,
-        }
-    )
+    result = {
+        "items": items,
+        "total_found": len(features),
+        "layer_counts": dict(layer_counts),
+        "query": {"latitude": latitude, "longitude": longitude},
+        "partial": search_result.partial,
+    }
+    if search_result.failed_layers:
+        result["failed_layers"] = search_result.failed_layers
+    return ok(result)
 
 
 def register(server: FastMCP) -> None:

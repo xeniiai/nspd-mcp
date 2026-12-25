@@ -28,6 +28,9 @@ def mock_context():
     mock.layers = {
         "Земельные участки из ЕГРН": MagicMock(),
         "Здания": MagicMock(),
+        "Кадастровые кварталы": MagicMock(),
+        "Сооружения": MagicMock(),
+        "Объекты незавершенного строительства": MagicMock(),
     }
 
     # Mock client
@@ -304,4 +307,4 @@ async def test_server_metrics_basic(mock_context):
     """Test metrics return expected structure."""
     result = await _call_tool_with_ctx("get_server_metrics", {}, mock_context)
     data = json.loads(result)
-    assert data["server"]["layers_loaded"] == 2
+    assert data["server"]["layers_loaded"] == 5

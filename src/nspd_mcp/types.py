@@ -7,8 +7,14 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
-CADASTRAL_RE = re.compile(r"^\d{2}:\d{2}:\d{6,7}:\d{1,}$")
-"""Regex for validating cadastral number format (XX:XX:XXXXXX:XXXX)."""
+CADASTRAL_RE = re.compile(r"^\d{2}:\d{2}:\d{6,7}(?::\d+(?:/\d+)?)?$")
+"""Regex for cadastral objects, quarters, and land-plot parts.
+
+Accepted forms:
+- object: XX:XX:XXXXXX:XXXX
+- quarter: XX:XX:XXXXXXX
+- land-plot part: XX:XX:XXXXXX:XXXX/1
+"""
 
 # ── English → Russian tab name mapping ────────────────────────────────────
 
